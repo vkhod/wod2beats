@@ -88,3 +88,20 @@ export async function generate(req: GenerateRequest): Promise<GenerateResponse> 
 
   return res.json()
 }
+
+export interface YouTubeStatus {
+  connected: boolean
+  channel_title: string | null
+}
+
+export async function getYouTubeStatus(): Promise<YouTubeStatus> {
+  const res = await fetch(`${BASE}/api/youtube/status`)
+  if (!res.ok) return { connected: false, channel_title: null }
+  return res.json()
+}
+
+export async function getYouTubeConnectUrl(): Promise<{ auth_url: string }> {
+  const res = await fetch(`${BASE}/api/youtube/connect`)
+  if (!res.ok) throw new Error('Failed to get connect URL')
+  return res.json()
+}
