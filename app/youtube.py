@@ -17,13 +17,13 @@ _ISO = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
 
 
 def _service():
-    if not settings.youtube_refresh_token:
-        raise RuntimeError(
-            "No YouTube refresh token configured. Run:  python -m scripts.connect_youtube"
-        )
+    from .db import get_pref
+    refresh_token = get_pref("youtube_refresh_token")
+    if not refresh_token:
+        raise RuntimeError("YouTube not connected — use the in-app Connect flow in Settings")
     creds = Credentials(
         token=None,
-        refresh_token=settings.youtube_refresh_token,
+        refresh_token=refresh_token,
         token_uri="https://oauth2.googleapis.com/token",
         client_id=settings.google_client_id,
         client_secret=settings.google_client_secret,

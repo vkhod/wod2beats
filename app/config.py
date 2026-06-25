@@ -11,8 +11,8 @@ class Settings(BaseSettings):
     # Google / YouTube
     google_client_id: str
     google_client_secret: str
-    google_oauth_redirect: str = "http://localhost:8000/oauth/youtube/callback"
-    youtube_refresh_token: str | None = None
+    google_oauth_redirect: str = "http://77.42.123.217:8232/api/youtube/callback"
+    frontend_url: str = "http://77.42.123.217:8231"
 
     # Cognito
     cognito_region: str = "eu-central-1"

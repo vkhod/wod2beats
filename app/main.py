@@ -9,9 +9,11 @@ from datetime import date
 
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from google_auth_oauthlib.flow import Flow
 
 from .config import settings
-from .db import init_db, add_used
+from .db import init_db, add_used, get_pref, set_pref
 from .models import GenerateRequest, GenerateResponse, PlaylistOut, AnchorInfo
 from .curator import curate
 from . import youtube
@@ -37,7 +39,59 @@ app.add_middleware(
 
 @app.get("/healthz")
 def health():
-    return {"ok": True, "youtube_connected": bool(settings.youtube_refresh_token)}
+    return {"ok": True, "youtube_connected": bool(get_pref("youtube_refresh_token"))}
+
+
+def _yt_flow() -> Flow:
+    return Flow.from_client_config(
+        {"web": {
+            "client_id": settings.google_client_id,
+            "client_secret": settings.google_client_secret,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+        }},
+        scopes=["https://www.googleapis.com/auth/youtube"],
+        redirect_uri=settings.google_oauth_redirect,
+    )
+
+
+@app.get("/api/youtube/status")
+def youtube_status():
+    refresh_token = get_pref("youtube_refresh_token")
+    if not refresh_token:
+        return {"connected": False, "channel_title": None}
+    try:
+        svc = youtube._service()
+        ch = svc.channels().list(part="snippet", mine=True).execute()
+        title = ch["items"][0]["snippet"]["title"] if ch.get("items") else None
+        return {"connected": True, "channel_title": title}
+    except Exception:
+        return {"connected": False, "channel_title": None}
+
+
+@app.get("/api/youtube/connect")
+def youtube_connect():
+    flow = _yt_flow()
+    auth_url, state = flow.authorization_url(access_type="offline", prompt="consent")
+    set_pref("youtube_oauth_state", state)
+    return {"auth_url": auth_url}
+
+
+@app.get("/api/youtube/callback")
+def youtube_callback(code: str | None = None, state: str | None = None, error: str | None = None):
+    frontend = settings.frontend_url
+    if error or not code:
+        return RedirectResponse(f"{frontend}/#/settings?yt=error")
+    saved_state = get_pref("youtube_oauth_state")
+    if not saved_state or state != saved_state:
+        return RedirectResponse(f"{frontend}/#/settings?yt=error")
+    try:
+        flow = _yt_flow()
+        flow.fetch_token(code=code)
+        set_pref("youtube_refresh_token", flow.credentials.refresh_token)
+    except Exception:
+        return RedirectResponse(f"{frontend}/#/settings?yt=error")
+    return RedirectResponse(f"{frontend}/#/settings?yt=ok")
 
 
 @app.post("/api/generate", response_model=GenerateResponse)
