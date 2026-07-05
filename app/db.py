@@ -51,3 +51,8 @@ def set_pref(k: str, v):
             "ON CONFLICT(k) DO UPDATE SET v = excluded.v",
             (k, json.dumps(v)),
         )
+
+
+def delete_pref(k: str):
+    with _conn() as c:
+        c.execute("DELETE FROM prefs WHERE k = ?", (k,))

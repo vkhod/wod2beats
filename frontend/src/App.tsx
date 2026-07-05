@@ -4,11 +4,11 @@ import WodInput from './components/WodInput'
 import PlaylistCard from './components/PlaylistCard'
 import Spinner from './components/Spinner'
 import SettingsPage from './pages/Settings'
-import { generate, getYouTubeStatus } from './api'
+import { generate, getYouTubeStatus, API_KEY_STORAGE_KEY } from './api'
 import type { GenerateRequest, GenerateResponse } from './api'
 
 function isAuthed() {
-  return localStorage.getItem('wod2beats_authed') === '1'
+  return !!localStorage.getItem(API_KEY_STORAGE_KEY)
 }
 
 function getPage(): 'main' | 'settings' {
@@ -64,7 +64,7 @@ export default function App() {
   }
 
   function handleLogout() {
-    localStorage.removeItem('wod2beats_authed')
+    localStorage.removeItem(API_KEY_STORAGE_KEY)
     setAuthed(false)
   }
 

@@ -47,7 +47,7 @@ The secret: Claude reads the WOD like a coach, figures out the vibe and duration
 | Curator | [Claude](https://anthropic.com) (Haiku by default, swap to Sonnet for richer picks) |
 | API | FastAPI · Python 3.11 |
 | Resolver | YouTube Data API v3 |
-| Auth | AWS Cognito + Google federation (optional — bypassable for local dev) |
+| Auth | Server-enforced login + shared API key (stopgap) · AWS Cognito + Google federation (optional, currently bypassed) |
 | State | SQLite (anti-repeat history + prefs) |
 | Frontend | React + Vite + TypeScript + Tailwind CSS · mobile-first, dark theme |
 | Deploy | Docker + Caddy (auto-TLS) on a Hetzner VPS |
@@ -73,24 +73,28 @@ cp .env.example .env
 ### 2. Google Cloud — YouTube Data API
 
 1. [Create a project](https://console.cloud.google.com/) → enable **YouTube Data API v3**.
-2. Create an **OAuth 2.0 client** (type: *Desktop app*). Add the client ID and secret to `.env`.
+2. Create an **OAuth 2.0 client** (type: *Web application*). Its Authorized redirect URIs must
+   include the exact value of `GOOGLE_OAUTH_REDIRECT` (e.g. `http://localhost:8232/api/youtube/callback`
+   for local dev). Add the client ID and secret to `.env`.
 3. On the OAuth consent screen set publishing to **Production** — this gives a non-expiring refresh token (no formal verification needed for <100 users; you'll click through one "unverified app" warning).
 
-### 3. Capture the YouTube refresh token (one-time)
+There's no separate token-capture step: run the app, log in, and use **Settings → Connect
+YouTube** to authorize in-app. The refresh token is stored server-side in the prefs table —
+nothing to paste into `.env`.
 
-```bash
-python -m scripts.connect_youtube
-```
-
-Sign in with the account the playlists should publish to (e.g. the gym's shared iPad account). Paste the printed token into `.env` as `YOUTUBE_REFRESH_TOKEN`.
-
-### 4. Anthropic API key
+### 3. Anthropic API key
 
 Add your key to `.env` as `ANTHROPIC_API_KEY`. Haiku is the default — cheap and fast enough for curation.
 
-### 5. Run
+### 4. Run
 
-Leave `COGNITO_USER_POOL_ID` empty in `.env` to bypass auth for local development.
+Leave `COGNITO_USER_POOL_ID` empty in `.env` to bypass Cognito for local development.
+`APP_PASSWORD` and `APP_API_KEY` are always required, though — the server refuses to
+start without them (fail closed, not open). Set both in `.env`:
+
+```bash
+# APP_API_KEY: python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
 
 ```bash
 uvicorn app.main:app --reload
@@ -102,11 +106,19 @@ GET http://localhost:8000/healthz
 → {"ok": true, "youtube_connected": true}
 ```
 
-### 6. Generate a playlist from a WOD
+### 5. Generate a playlist from a WOD
+
+Log in to get an API key, then send it as `X-App-Key` on every other request:
 
 ```bash
+curl -X POST http://localhost:8000/api/login \
+  -H "Content-Type: application/json" \
+  -d '{"username": "gym", "password": "<APP_PASSWORD>"}'
+# → {"api_key": "..."}
+
 curl -X POST http://localhost:8000/api/generate \
   -H "Content-Type: application/json" \
+  -H "X-App-Key: <api_key from above>" \
   -d '{"wod_text": "Build: 5x5 back squat\nEngine: 20 min AMRAP - 10 burpees, 15 wall balls, 20 cal row"}'
 ```
 
@@ -116,11 +128,15 @@ Or send a phone screenshot:
 import base64, httpx
 
 img = base64.b64encode(open("wod.png", "rb").read()).decode()
-r = httpx.post("http://localhost:8000/api/generate", json={"wod_image_b64": img})
+r = httpx.post(
+    "http://localhost:8000/api/generate",
+    json={"wod_image_b64": img},
+    headers={"X-App-Key": "..."},
+)
 print(r.json()["playlist"]["url"])
 ```
 
-### 7. Run the frontend (local dev)
+### 6. Run the frontend (local dev)
 
 ```bash
 cd frontend
@@ -132,35 +148,48 @@ npm run dev
 Create `frontend/.env.local`:
 ```
 VITE_API_BASE_URL=http://localhost:8000
-VITE_APP_USER=gym
-VITE_APP_PASSWORD=changeme
 ```
 
-Opens at `http://localhost:5173`. Photo tab is the default — tap to photograph or drag a WOD screenshot.
+The login screen now posts to `/api/login` and stores the returned key itself —
+no frontend-side credentials to configure. Opens at `http://localhost:5173`.
+Photo tab is the default — tap to photograph or drag a WOD screenshot.
 
 ---
 
-## Deploy (Docker + Caddy)
+## Deploy (Docker behind host Caddy, same-origin routing)
+
+Caddy runs on the host (not in Docker) and terminates TLS for `wod2beats.vkhod.dev`. It
+reverse-proxies `/api/*` and `/healthz` to the API container and everything else to the
+frontend container — same origin end to end, so the HTTPS frontend never makes a
+cross-origin or mixed-content call. The two containers bind to `127.0.0.1` only
+(see `docker-compose.yml`); Caddy is the sole public entrance.
 
 ```bash
-# on the server
+# on the server, one-time
 git clone https://github.com/vkhod/wod2beats.git /opt/wod2beats
 cp /opt/wod2beats/.env.example /opt/wod2beats/.env   # fill in real values
-# edit Caddyfile → replace your-domain.com
 docker compose up -d
 ```
 
-The compose file starts two containers:
+The compose file starts two containers, both loopback-bound:
 
 | Service | Port | What |
 |---|---|---|
-| `api` | 8232 | FastAPI backend |
-| `frontend` | 8231 | React app (nginx) |
+| `api` | 127.0.0.1:8232 | FastAPI backend |
+| `frontend` | 127.0.0.1:8231 | React app (nginx) |
 
-Add `VITE_API_BASE_URL`, `VITE_APP_USER`, and `VITE_APP_PASSWORD` to `.env` alongside the other
-secrets — the frontend build args pick them up automatically.
+Set `APP_PASSWORD`, `APP_API_KEY`, `ALLOWED_ORIGINS`, `GOOGLE_OAUTH_REDIRECT`, `FRONTEND_URL`,
+and `VITE_API_BASE_URL` in `.env` to their production (domain) values — see `.env.example`
+for the full list. `VITE_API_BASE_URL` must not be left empty: the compose `${VAR:-default}`
+fallback kicks in on an empty value, not only when the variable is unset.
 
-CI/CD is wired via GitHub Actions (`.github/workflows/deploy.yml`): push to `main` → SSH deploy → `docker compose up -d --build`. Add `HETZNER_HOST`, `HETZNER_USER`, and `HETZNER_SSH_KEY` to your repo's Actions secrets.
+CI/CD is wired via GitHub Actions (`.github/workflows/deploy.yml`): push to `main` → SSH
+deploy → the versioned `Caddyfile` is validated and installed to `/etc/caddy/Caddyfile`
+(`caddy validate` then `systemctl reload caddy`) → `docker compose up -d --build` → health
+checks against both `localhost:8232/healthz` and `https://wod2beats.vkhod.dev/healthz`.
+Add `HETZNER_HOST`, `HETZNER_USER`, and `HETZNER_SSH_KEY` to your repo's Actions secrets.
+The deploy user needs passwordless sudo for `cp` to `/etc/caddy/Caddyfile` and
+`systemctl reload caddy`.
 
 ---
 
@@ -177,7 +206,9 @@ CI/CD is wired via GitHub Actions (`.github/workflows/deploy.yml`): push to `mai
 - [x] Anti-repeat 14-day rolling log
 - [x] Docker + CI/CD (backend live on Hetzner at port 8232)
 - [x] React mobile frontend — photo-first, login gate, playlist result cards (port 8231)
-- [ ] Caddy + auto-TLS on Hetzner (waiting on domain)
+- [x] Server-enforced login + shared API key stopgap (until Cognito is wired)
+- [x] Caddy + auto-TLS on Hetzner — live at `https://wod2beats.vkhod.dev`
+- [x] In-app YouTube OAuth (Settings → Connect), web-application client
 - [ ] Resolution cache (cut quota cost)
 - [ ] AWS Cognito login (currently bypassed)
 - [ ] Per-user YouTube accounts (each friend publishes to their own channel)
