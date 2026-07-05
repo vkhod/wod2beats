@@ -53,11 +53,48 @@ export interface GenerateResponse {
 }
 
 const BASE = import.meta.env.VITE_API_BASE_URL ?? ''
+export const API_KEY_STORAGE_KEY = 'wod2beats_api_key'
+
+function getApiKey(): string | null {
+  return localStorage.getItem(API_KEY_STORAGE_KEY)
+}
+
+/** Wraps fetch with the X-App-Key header; on 401 clears the key and bounces to login. */
+async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const key = getApiKey()
+  const res = await fetch(`${BASE}${path}`, {
+    ...init,
+    headers: {
+      ...(init.headers ?? {}),
+      ...(key ? { 'X-App-Key': key } : {}),
+    },
+  })
+  if (res.status === 401) {
+    localStorage.removeItem(API_KEY_STORAGE_KEY)
+    window.location.reload()
+  }
+  return res
+}
+
+export interface LoginResponse {
+  api_key: string
+}
+
+export async function login(username: string, password: string): Promise<string> {
+  const res = await fetch(`${BASE}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  })
+  if (!res.ok) throw new Error('Invalid credentials')
+  const data: LoginResponse = await res.json()
+  return data.api_key
+}
 
 export async function generate(req: GenerateRequest): Promise<GenerateResponse> {
   let res: Response
   try {
-    res = await fetch(`${BASE}/api/generate`, {
+    res = await authedFetch('/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(req),
@@ -86,5 +123,22 @@ export async function generate(req: GenerateRequest): Promise<GenerateResponse> 
     throw new Error(`Server error ${res.status}: ${detail}`)
   }
 
+  return res.json()
+}
+
+export interface YouTubeStatus {
+  connected: boolean
+  channel_title: string | null
+}
+
+export async function getYouTubeStatus(): Promise<YouTubeStatus> {
+  const res = await authedFetch('/api/youtube/status')
+  if (!res.ok) return { connected: false, channel_title: null }
+  return res.json()
+}
+
+export async function getYouTubeConnectUrl(): Promise<{ auth_url: string }> {
+  const res = await authedFetch('/api/youtube/connect')
+  if (!res.ok) throw new Error('Failed to get connect URL')
   return res.json()
 }

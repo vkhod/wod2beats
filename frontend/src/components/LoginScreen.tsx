@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-
-const VALID_USER = import.meta.env.VITE_APP_USER ?? ''
-const VALID_PASS = import.meta.env.VITE_APP_PASSWORD ?? ''
+import { login, API_KEY_STORAGE_KEY } from '../api'
 
 interface Props {
   onLogin: () => void
@@ -12,15 +10,20 @@ export default function LoginScreen({ onLogin }: Props) {
   const [user, setUser] = useState('')
   const [pass, setPass] = useState('')
   const [error, setError] = useState(false)
+  const [loading, setLoading] = useState(false)
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (user === VALID_USER && pass === VALID_PASS) {
-      localStorage.setItem('wod2beats_authed', '1')
+    setLoading(true)
+    try {
+      const apiKey = await login(user, pass)
+      localStorage.setItem(API_KEY_STORAGE_KEY, apiKey)
       onLogin()
-    } else {
+    } catch {
       setError(true)
       setPass('')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -58,9 +61,10 @@ export default function LoginScreen({ onLogin }: Props) {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-orange-500 hover:bg-orange-400 active:bg-orange-600 text-white font-semibold text-base transition-colors"
+            disabled={loading}
+            className="w-full py-3 rounded-xl bg-orange-500 hover:bg-orange-400 active:bg-orange-600 disabled:opacity-60 text-white font-semibold text-base transition-colors"
           >
-            Enter
+            {loading ? 'Signing in…' : 'Enter'}
           </button>
         </form>
       </div>

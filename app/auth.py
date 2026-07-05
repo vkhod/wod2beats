@@ -3,17 +3,26 @@
 Send the Cognito **ID token** (it carries the `email` claim and `aud` =
 app client id). The frontend gets it after 'Sign in with Google' via the
 Cognito Hosted UI."""
+import secrets
 import time
 
 import httpx
 from jose import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from .config import settings
 
 _bearer = HTTPBearer(auto_error=False)
 _jwks_cache = {"keys": None, "exp": 0.0}
+
+
+def require_app_key(x_app_key: str | None = Header(None, alias="X-App-Key")) -> None:
+    if not settings.app_api_key:
+        # Fail closed: an unset key must never mean "open to everyone".
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "App API key not configured")
+    if not x_app_key or not secrets.compare_digest(x_app_key, settings.app_api_key):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing X-App-Key")
 
 
 def _issuer() -> str:

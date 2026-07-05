@@ -11,8 +11,9 @@ class Settings(BaseSettings):
     # Google / YouTube
     google_client_id: str
     google_client_secret: str
-    google_oauth_redirect: str = "http://localhost:8000/oauth/youtube/callback"
-    youtube_refresh_token: str | None = None
+    # Production values live in the server .env, not here.
+    google_oauth_redirect: str = "http://localhost:8232/api/youtube/callback"
+    frontend_url: str = "http://localhost:8231"
 
     # Cognito
     cognito_region: str = "eu-central-1"
@@ -21,6 +22,9 @@ class Settings(BaseSettings):
 
     # Access control
     allowed_emails: str = ""
+    app_password: str = ""
+    app_api_key: str = ""
+    allowed_origins: str = "http://localhost:5173"
 
     # App
     target_region: str = "IL"
@@ -29,6 +33,10 @@ class Settings(BaseSettings):
     @property
     def allowed_email_set(self) -> set[str]:
         return {e.strip().lower() for e in self.allowed_emails.split(",") if e.strip()}
+
+    @property
+    def allowed_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
 
 
 settings = Settings()

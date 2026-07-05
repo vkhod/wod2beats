@@ -27,6 +27,12 @@ jobs:
             git reset --hard origin/main
             git clean -fd
 
+            # Install the versioned Caddy config and reload (validate first; a bad config
+            # must fail the deploy, not take the site down).
+            caddy validate --config /opt/wod2beats/Caddyfile
+            sudo cp /opt/wod2beats/Caddyfile /etc/caddy/Caddyfile
+            sudo systemctl reload caddy
+
             # .env must exist before building — containers start without it but
             # silently drop all API keys, causing runtime failures that look healthy.
             test -f .env || { echo "ERROR: .env is missing on the server" >&2; exit 1; }
@@ -39,6 +45,9 @@ jobs:
             sleep 8
             curl -sf http://localhost:8232/healthz \
               || { echo "ERROR: backend health check failed after deploy" >&2; exit 1; }
+
+            curl -sf https://wod2beats.vkhod.dev/healthz \
+              || { echo "ERROR: domain health check failed" >&2; exit 1; }
 
             echo "=== Deploy OK ==="
             docker compose ps

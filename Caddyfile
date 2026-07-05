@@ -1,3 +1,19 @@
-your-domain.com {
-    reverse_proxy api:8000
+# Installed to /etc/caddy/Caddyfile by the deploy workflow (.github/workflows/deploy.yml).
+# Future vkhod.dev subdomain projects: add their own site blocks here, or split into
+# /etc/caddy/conf.d/*.caddy if this file grows unwieldy.
+
+wod2beats.vkhod.dev {
+    handle /api/* {
+        reverse_proxy localhost:8232
+    }
+    handle /healthz {
+        reverse_proxy localhost:8232
+    }
+    handle {
+        reverse_proxy localhost:8231
+    }
+}
+
+vividp.vkhod.dev {
+    reverse_proxy localhost:6780
 }
