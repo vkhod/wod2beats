@@ -6,8 +6,10 @@ Quota note: search.list costs 100 units; videos.list 1 unit (batched). Two
 playlists/day is well within the free 10,000/day. TODO (perf phase): cache the
 song -> video_id resolution so repeat songs skip the 100-unit search."""
 import re
+import time
 
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from google.oauth2.credentials import Credentials
 
 from .config import settings
@@ -100,16 +102,28 @@ def create_playlist(yt, title: str, description: str) -> str:
     return resp["id"]
 
 
-def add_to_playlist(yt, playlist_id: str, video_id: str):
-    yt.playlistItems().insert(
-        part="snippet",
-        body={
-            "snippet": {
-                "playlistId": playlist_id,
-                "resourceId": {"kind": "youtube#video", "videoId": video_id},
-            }
-        },
-    ).execute()
+def add_to_playlist(yt, playlist_id: str, video_id: str, retries: int = 4):
+    # YouTube intermittently aborts inserts into freshly created playlists with
+    # 409 SERVICE_UNAVAILABLE ("The operation was aborted."); it clears on retry.
+    for attempt in range(retries + 1):
+        try:
+            yt.playlistItems().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "playlistId": playlist_id,
+                        "resourceId": {"kind": "youtube#video", "videoId": video_id},
+                    }
+                },
+            ).execute()
+            return
+        except HttpError as e:
+            transient = e.resp.status in (500, 502, 503) or (
+                e.resp.status == 409 and "SERVICE_UNAVAILABLE" in str(e)
+            )
+            if not transient or attempt == retries:
+                raise
+            time.sleep(2 ** attempt)  # 1s, 2s, 4s, 8s
 
 
 def build_playlist(name: str, tracks, target_min: float | None):

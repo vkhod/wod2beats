@@ -66,7 +66,8 @@ def curate(req) -> CurationResult:
 
     msg = _client.messages.create(
         model=settings.curator_model,
-        max_tokens=1500,
+        max_tokens=2000,
+        thinking={"type": "disabled"},
         system=SYSTEM,
         messages=[{"role": "user", "content": content}],
     )
