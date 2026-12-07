@@ -17,3 +17,8 @@ wod2beats.vkhod.dev {
 vividp.vkhod.dev {
     reverse_proxy localhost:6780
 }
+
+# Other projects on this server keep their sites in /etc/caddy/conf.d/ (Coach Buddy:
+# cocoach.caddy, babel: babel.caddy). Keep this line: without it, a wod2beats deploy
+# takes those sites offline.
+import /etc/caddy/conf.d/*.caddy
